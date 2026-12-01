@@ -58,6 +58,20 @@ function taskReducer(state, action) {
             return {
                 ...initialState,
             };
+        case 'OPTIMISTIC_TOGGLE':
+            return {
+                ...state,
+                tasks: state.tasks.map(task =>
+                    task.id === action.payload.id ? { ...task, completed: !task.completed } : task
+                ),         
+            };
+        case 'ROLLBACK_TOGGLE':
+            return {
+                ...state,
+                tasks: state.tasks.map(task =>
+                    task.id === action.payload.id ? { ...task, completed: action.payload.completed } : task
+                ),
+            };
         default:
             return state;
     }

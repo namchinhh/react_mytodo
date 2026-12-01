@@ -1,4 +1,4 @@
-import { useReducer, useEffect, useCallback } from 'react';
+import { useReducer, useEffect, useCallback, useRef } from 'react';
 import taskReducer, { initialState } from '../reducers/taskReducer';
 import { TaskContext } from './TaskContext';
 import { useAuth } from './AuthContext';
@@ -13,6 +13,8 @@ import {
 function TaskProvider({ children }) {
     const [state, dispatch] = useReducer(taskReducer, initialState);
     const { user, loading: authLoading } = useAuth();
+    const toggleVersions = useRef({});
+
     const loadTasks = useCallback(async () => {
         dispatch({ type: 'FETCH_START' });
 
@@ -45,19 +47,48 @@ function TaskProvider({ children }) {
         return newTask;
     };
 
-    const toggleTask = async (id, completed) => {
-        const updatedTask = await updateTask(id, completed);
-
+    const toggleTask = async (id) => {
+        const optimisticTask = state.tasks.find(task => task.id === id);
+        if (!optimisticTask) {
+            throw new Error('Task not found');
+        }
+        toggleVersions.current[id] =
+            (toggleVersions.current[id] || 0) + 1;
+        const currentVersion = toggleVersions.current[id];
+        const previousCompleted = optimisticTask.completed;
         dispatch({
-            type: 'UPDATE_TASK',
-            payload: updatedTask,
+            type: 'OPTIMISTIC_TOGGLE',
+            payload: { id },
         });
+        try {
+            const updatedTask = await updateTask(id, !previousCompleted);
+            if (currentVersion !== toggleVersions.current[id]) {
+                return updatedTask;
+            }
+            dispatch({
+                type: 'UPDATE_TASK',
+                payload: updatedTask,
+            });
 
-        return updatedTask;
+            return updatedTask;
+        } catch (error) {
+            if (currentVersion === toggleVersions.current[id]) {
+                dispatch({
+                    type: 'ROLLBACK_TOGGLE',
+                    payload: {
+                        id,
+                        completed: previousCompleted,
+                    },
+                });
+            }
+            throw error;
+        }
     };
 
     const removeTask = async (id) => {
         await deleteTask(id);
+
+        delete toggleVersions.current[id];
 
         dispatch({
             type: 'DELETE_TASK',
